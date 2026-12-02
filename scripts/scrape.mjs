@@ -1,4 +1,4 @@
-// Baixa o mapa (tiles + spawns) e a Pokédex do Padventures para uso offline.
+// Baixa o mapa (tiles + spawns), a Pokédex e os TMs (com as TM Tasks) do Padventures para uso offline.
 //   node scripts/scrape.mjs            -> baixa só o que falta
 //   node scripts/scrape.mjs --refresh  -> ignora o cache de HTML/JSON (tiles e sprites são mantidos)
 import { mkdir, readFile, writeFile, access } from 'node:fs/promises'
@@ -16,10 +16,13 @@ const REFRESH = process.argv.includes('--refresh')
 const exists = p => access(p).then(() => true, () => false)
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-async function get(url, tries = 4) {
+// body: parâmetros de um formulário POST (as páginas de TM só respondem a POST)
+async function get(url, tries = 4, body = null) {
   for (let i = 0; ; i++) {
     try {
-      const res = await fetch(url, { headers: { 'User-Agent': UA } })
+      const res = await fetch(url, body
+        ? { method: 'POST', headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) }
+        : { headers: { 'User-Agent': UA } })
       if (res.status === 404) return null
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       return Buffer.from(await res.arrayBuffer())
@@ -36,10 +39,10 @@ async function save(path, buf) {
 }
 
 // Texto com cache em .cache/ (para não rebaixar ~1000 páginas a cada execução).
-async function cachedText(url, cachePath) {
+async function cachedText(url, cachePath, body = null) {
   const p = join(CACHE, cachePath)
   if (!REFRESH && await exists(p)) return readFile(p, 'utf8')
-  const buf = await get(url)
+  const buf = await get(url, 4, body)
   if (!buf) return null
   await save(p, buf)
   return buf.toString('utf8')
@@ -167,6 +170,42 @@ async function scrapeDex() {
   return forms
 }
 
+// ---------- TMs ----------
+// gui_tm lista os TMs; cada um, enviado por POST (action=tm_full), mostra os dados e quem o aprende.
+// tm_tasks traz a task do NPC que dá o TM (nível, quem derrotar, itens).
+async function scrapeTMs() {
+  console.log('TMs: lista')
+  const index = await cachedText(`${SITE}/index.php/p/v/gui_tm`, 'tm/_index.html')
+  const tms = [...index.matchAll(/<form class="tm-card [^"]*"[^>]*data-type="([a-z]*)" data-n="(\d+)"[\s\S]*?name="tm_name" value="([^"]*)"/g)]
+    .map(m => ({ n: Number(m[2]), name: decode(m[3]), type: m[1] }))
+  await pool(tms, 4, async tm => {
+    const cache = `tm/${String(tm.n).padStart(3, '0')}.html`
+    const fresh = REFRESH || !await exists(join(CACHE, cache))
+    const html = await cachedText(`${SITE}/index.php/p/v/gui_tm`, cache, { action: 'tm_full', tm_name: tm.name })
+    if (fresh) await sleep(120)
+    const stat = k => text((html.match(new RegExp(`<b>${k}:</b>([^<]*)`)) || [, ''])[1])
+    tm.level = Number(stat('Level')) || 0
+    tm.cooldown = Number(stat('Cooldown')) || 0
+    tm.price = (stat('Sale Price').match(/\(([^)]+)\)\s*$/) || [, stat('Sale Price')])[1]
+    const grid = html.slice(html.indexOf('tm-monsters-grid'))
+    tm.mons = [...grid.matchAll(/class="tm-monster-icon" src="([^"]+)" title="([^"]*)"/g)].map(m => ({ img: m[1], name: decode(m[2]) }))
+  }, 'TMs')
+
+  console.log('TM Tasks')
+  const tasks = await cachedText(`${SITE}/index.php/p/v/tm_tasks`, 'tm/_tasks.html')
+  const byNum = new Map(tms.map(t => [t.n, t]))
+  for (const row of tasks.matchAll(/<tr class="tm-task-row"[^>]*>([\s\S]*?)<\/tr>/g)) {
+    const td = [...row[1].matchAll(/<td>([\s\S]*?)<\/td>/g)].map(m => m[1])
+    const tm = byNum.get(Number((text(td[1] || '').match(/^TM(\d+)/) || [])[1]))
+    if (!tm) continue
+    const lines = cell => [...cell.matchAll(/<p>([\s\S]*?)<\/p>/g)].map(m => text(m[1]))
+      .map(l => l.match(/^([\d.,]+)\s+(.+)$/)).filter(Boolean).map(m => [Number(m[1].replace(/[.,]/g, '')), m[2]])
+    const lvl = text(td[2] || '')
+    tm.task = { level: Number(lvl.match(/\d+/)?.[0]) || 0, premium: lvl.includes('*'), defeat: lines(td[3] || ''), items: lines(td[4] || '') }
+  }
+  return tms
+}
+
 // ---------- sprites ----------
 async function fetchSprite(src) {
   if (!src) return ''
@@ -231,6 +270,30 @@ console.log('Sprites')
 const entries = [...pokedex.values()]
 await pool(entries, 8, async e => { e.img = await fetchSprite(e.imgSrc); delete e.imgSrc }, 'sprites')
 
+// TMs: liga cada pokémon da lista do TM à ficha da Pokédex pelo sprite (o nome se repete entre formas)
+const tms = await scrapeTMs()
+const stem = f => basename(f || '').replace(/\.(gif|png)$/, '')
+const byImg = new Map()
+for (const e of entries) if (e.img) byImg.set(stem(e.img), [...(byImg.get(stem(e.img)) || []), e])
+const byNameAll = new Map()
+for (const e of entries) byNameAll.set(normName(e.name), [...(byNameAll.get(normName(e.name)) || []), e])
+const tmMiss = new Set()
+for (const e of entries) e.tms = []
+for (const tm of tms) {
+  for (const m of tm.mons) {
+    const same = byImg.get(stem(m.img)) || []
+    const hits = same.filter(e => normName(e.name) === normName(m.name))
+    const found = hits.length ? hits : same.length ? same : byNameAll.get(normName(m.name)) || []
+    if (!found.length) { tmMiss.add(m.name); continue } // variantes (shiny, clone, mega…) sem ficha na Pokédex
+    for (const e of found) if (!e.tms.includes(tm.n)) e.tms.push(tm.n)
+  }
+  tm.learners = tm.mons.length
+  delete tm.mons
+}
+for (const e of entries) e.tms.sort((a, b) => a - b)
+tms.sort((a, b) => a.n - b.n)
+await save(join(PUB, 'data', 'tms.json'), JSON.stringify(tms))
+
 entries.sort((a, b) => (a.num || 9999) - (b.num || 9999) || a.name.localeCompare(b.name))
 await save(join(PUB, 'data', 'map.json'), JSON.stringify({ meta, rev: spawns.rev, nodes }))
 await save(join(PUB, 'data', 'pokedex.json'), JSON.stringify(entries))
@@ -238,3 +301,5 @@ await save(join(PUB, 'data', 'pokedex.json'), JSON.stringify(entries))
 console.log(`\nPronto: ${nodes.length} nós, ${entries.length} pokémons na pokédex ` +
   `(${entries.filter(e => e.spawns).length} com spawn, ${unknown} do mapa sem ficha na pokédex, ` +
   `${entries.filter(e => !e.img).length} sem sprite).`)
+console.log(`TMs: ${tms.length} (${tms.filter(t => t.task).length} com task), ` +
+  `${entries.filter(e => e.tms.length).length} pokémons aprendem algum, ${tmMiss.size} formas nas listas dos TMs sem ficha na Pokédex.`)

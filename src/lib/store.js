@@ -51,6 +51,9 @@ watch(() => state.theme, id => {
 
 // chave da pokédex -> ficha
 export const dex = new Map()
+// número do TM -> { n, name, type, level, cooldown, price, learners, task? }
+export const tms = new Map()
+export const tmCode = n => 'TM' + String(n).padStart(3, '0')
 
 export const sprite = mon => (mon?.img ? `sprites/${mon.img}` : '')
 
@@ -99,7 +102,10 @@ export async function init() {
         return res.json()
       }),
     )
-    for (const mon of pokedex) dex.set(mon.key, mon)
+    for (const mon of pokedex) { mon.tms ??= []; dex.set(mon.key, mon) }
+    // TMs são opcionais: dados coletados antes deles existirem ainda abrem o app
+    const tmList = await fetch('data/tms.json').then(r => (r.ok ? r.json() : []), () => [])
+    for (const tm of tmList) tms.set(tm.n, markRaw(tm))
     state.meta = markRaw(map.meta)
     for (const node of map.nodes) {
       const town = townOf(node.where || '')

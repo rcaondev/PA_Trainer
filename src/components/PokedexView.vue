@@ -1,8 +1,9 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { state, sprite, addMember, showOnMap } from '../lib/store'
+import { state, sprite, addMember, showOnMap, tms, tmCode } from '../lib/store'
 import { TYPES, typeLabel, typeColor } from '../lib/types'
 import TypeBadge from './TypeBadge.vue'
+import TmDetails from './TmDetails.vue'
 
 const PAGE = 120 // sprites são GIFs animados; renderiza aos poucos
 
@@ -13,6 +14,17 @@ const spawnOnly = ref(false)
 const limit = ref(PAGE)
 const selected = ref(null)
 const added = ref(false)
+const tm = ref(0) // filtro: só quem aprende este TM (0 = todos)
+const openTm = ref(0) // TM aberto na ficha
+
+// TMs com quantos pokémons da Pokédex aprendem cada um
+const tmOptions = (() => {
+  const count = new Map()
+  for (const m of state.pokedex) for (const n of m.tms) count.set(n, (count.get(n) || 0) + 1)
+  return [...tms.values()].map(t => ({ ...t, count: count.get(t.n) || 0 })).filter(t => t.count)
+})()
+const tmFilter = computed(() => tms.get(tm.value) ?? null)
+const selectedTms = computed(() => (selected.value?.tms ?? []).map(n => tms.get(n)).filter(Boolean))
 
 const SORTED_TYPES = [...TYPES].sort((a, b) => typeLabel(a).localeCompare(typeLabel(b), 'pt'))
 const regions = [...new Set(state.pokedex.map(m => m.region).filter(Boolean))].sort()
@@ -24,11 +36,12 @@ const results = computed(() => {
     (!q || m.name.toLowerCase().includes(q) || String(m.num) === q) &&
     (!type.value || m.types.includes(type.value)) &&
     (!region.value || m.region === region.value) &&
-    (!spawnOnly.value || m.spawns > 0))
+    (!spawnOnly.value || m.spawns > 0) &&
+    (!tm.value || m.tms.includes(tm.value)))
 })
 
-watch([query, type, region, spawnOnly], () => { limit.value = PAGE })
-watch(selected, () => { added.value = false })
+watch([query, type, region, spawnOnly, tm], () => { limit.value = PAGE })
+watch(selected, () => { added.value = false; openTm.value = tm.value })
 
 const num = m => (m.num ? '#' + String(m.num).padStart(3, '0') : '—')
 const stat = (base, growth) => (base ? base.toLocaleString('pt-BR') + (growth ? ` (+${growth}/nível)` : '') : '—')
@@ -53,6 +66,13 @@ function addToTeam() {
           <option value="">Todas as gerações</option>
           <option v-for="r in regions" :key="r" :value="r">{{ r }}</option>
         </select>
+        <div v-if="tmOptions.length" class="flex items-center gap-1.5">
+          <select v-model="tm" class="field w-64 cursor-pointer" title="Mostra só os pokémons que aprendem este TM">
+            <option :value="0">Qualquer TM</option>
+            <option v-for="t in tmOptions" :key="t.n" :value="t.n">{{ tmCode(t.n) }} {{ t.name }} ({{ t.count }})</option>
+          </select>
+          <button v-if="tm" class="text-xs text-slate-400 hover:text-strong cursor-pointer" title="Limpar TM" @click="tm = 0">✕</button>
+        </div>
         <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-300" title="Mostra só os pokémons que têm spawn registrado no mapa">
           <input v-model="spawnOnly" type="checkbox" class="accent-accent" />
           Só os que aparecem no mapa <span class="text-slate-500">({{ withSpawn }})</span>
@@ -98,8 +118,17 @@ function addToTeam() {
     </section>
 
     <aside class="w-88 shrink-0 overflow-auto p-6 pl-3">
-      <div v-if="!selected" class="panel p-5 text-sm leading-relaxed text-slate-400">
-        Clique em um pokémon para ver a ficha: atributos, fraquezas reais do jogo e onde encontrá-lo.
+      <div v-if="!selected && tmFilter" class="panel p-5">
+        <div class="font-mono text-xs text-slate-500">{{ tmCode(tmFilter.n) }}</div>
+        <div class="mb-2 flex items-center gap-2">
+          <span class="text-lg font-semibold">{{ tmFilter.name }}</span>
+          <TypeBadge :type="tmFilter.type" small />
+        </div>
+        <TmDetails :tm="tmFilter" />
+        <p class="mt-3 text-xs leading-relaxed text-slate-500">Clique em um pokémon da lista para ver a ficha dele.</p>
+      </div>
+      <div v-else-if="!selected" class="panel p-5 text-sm leading-relaxed text-slate-400">
+        Clique em um pokémon para ver a ficha: atributos, fraquezas reais do jogo, TMs aceitos e onde encontrá-lo.
       </div>
       <div v-else class="panel p-5">
         <div class="flex items-center gap-4">
@@ -150,6 +179,38 @@ function addToTeam() {
             :disabled="added"
             @click="addToTeam"
           >{{ added ? 'Adicionado aos meus pokémons ✓' : 'Adicionar aos meus pokémons' }}</button>
+        </div>
+
+        <div class="mt-5 border-t border-line pt-4">
+          <div class="mb-2 text-xs font-semibold text-slate-300">
+            TMs aceitos <span class="font-normal text-slate-500">({{ selectedTms.length }})</span>
+          </div>
+          <div v-if="!selectedTms.length" class="text-xs text-slate-500">Nenhum TM registrado para este pokémon.</div>
+          <div v-for="t in selectedTms" :key="t.n" class="border-b border-line last:border-0">
+            <button
+              class="flex w-full items-center gap-2 py-1.5 text-left text-sm cursor-pointer hover:text-strong"
+              :class="t.n === tm && 'text-accent-fg'"
+              @click="openTm = openTm === t.n ? 0 : t.n"
+            >
+              <span class="w-12 shrink-0 font-mono text-[11px] text-slate-500">{{ tmCode(t.n) }}</span>
+              <span class="min-w-0 flex-1 truncate">{{ t.name }}</span>
+              <span v-if="t.task" class="text-[10px] text-slate-500" title="Tem TM Task">task</span>
+              <TypeBadge :type="t.type" small />
+            </button>
+            <div v-if="openTm === t.n" class="pb-3">
+              <TmDetails :tm="t" />
+              <button
+                v-if="tm !== t.n"
+                class="mt-2 text-xs font-semibold text-accent hover:underline cursor-pointer"
+                @click="tm = t.n"
+              >Ver todos que aprendem {{ t.name }}</button>
+            </div>
+          </div>
+          <p v-if="selectedTms.some(t => t.task)" class="mt-3 text-[11px] leading-relaxed text-slate-500">
+            TM Tasks são dadas pelo NPC Sheeptoos, no cassino de Celadon: só um personagem por conta, no máximo
+            2 tasks a cada 30 dias, a mesma task só se repete 90 dias depois, se o próprio TM cair durante a task
+            ela é encerrada, e tasks a partir do nível 100 exigem conta premium.
+          </p>
         </div>
       </div>
     </aside>

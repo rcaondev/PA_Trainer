@@ -20,7 +20,7 @@ Reprodução do [mapa oficial](https://map.padventures.org/) com todos os spawns
 
 ### Pokédex
 
-Todas as fichas da Pokédex oficial, com filtro por nome, tipo, geração e "só os que aparecem no mapa". A ficha traz atributos, fraquezas e atalhos para ver os locais no mapa ou adicionar ao time.
+Todas as fichas da Pokédex oficial, com filtro por nome, tipo, geração, TM aprendido e "só os que aparecem no mapa". A ficha traz atributos, fraquezas, os TMs que o pokémon aceita (com a TM Task de cada um: nível, quem derrotar e itens) e atalhos para ver os locais no mapa ou adicionar ao time.
 
 ![Pokédex filtrada pelo tipo Fogo, com a ficha do Charizard aberta](docs/screenshots/pokedex.png)
 
@@ -58,16 +58,16 @@ npm run tauri build   # gera o instalador
 
 ## Atualizar os dados
 
-Os tiles do mapa, os spawns, os sprites e a Pokédex ficam em `public/` e vêm do site oficial:
+Os tiles do mapa, os spawns, os sprites, a Pokédex e os TMs ficam em `public/` e vêm do site oficial:
 
 ```bash
 npm run scrape              # baixa só o que falta
-npm run scrape -- --refresh # rebaixa spawns e Pokédex
+npm run scrape -- --refresh # rebaixa spawns, Pokédex e TMs
 ```
 
 ## Estrutura
 
-- `scripts/scrape.mjs` — coleta mapa, spawns e Pokédex
+- `scripts/scrape.mjs` — coleta mapa, spawns, Pokédex, TMs e TM Tasks
 - `src/lib/` — estado, tabela de tipos, recomendação de treino, requisitos e regiões
 - `src/components/` — telas (mapa, Pokédex, tipos, meus pokémons)
 - `src-tauri/` — app Tauri; os comandos Rust salvam o time em disco
