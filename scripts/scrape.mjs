@@ -1,9 +1,10 @@
-// Baixa o mapa (tiles + spawns), a Pokédex e os TMs (com as TM Tasks) do Padventures para uso offline.
+// Baixa o mapa (tiles + spawns), a Pokédex, os TMs (com as TM Tasks) e as missões (wiki) do Padventures para uso offline.
 //   node scripts/scrape.mjs            -> baixa só o que falta
 //   node scripts/scrape.mjs --refresh  -> ignora o cache de HTML/JSON (tiles e sprites são mantidos)
 import { mkdir, readFile, writeFile, access } from 'node:fs/promises'
 import { dirname, join, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseMissionList, finishMission, WIKI } from './missions.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PUB = join(ROOT, 'public')
@@ -157,17 +158,19 @@ async function scrapeDex() {
   console.log('Pokédex: índice')
   const index = await cachedText(`${SITE}/index.php/p/v/pokedex`, 'dex/_index.html')
   const slugs = [...new Set([...index.matchAll(/class="pdx-card" href="[^"]*\/pokedex\/([^"]+)"/g)].map(m => m[1]))]
-  const forms = []
+  const bySlug = new Map() // páginas chegam fora de ordem; montar na ordem do índice deixa o resultado estável
   const labels = new Set()
   await pool(slugs, 4, async slug => {
     const fresh = REFRESH || !await exists(join(CACHE, 'dex', `${slug}.html`))
     const html = await cachedText(`${SITE}/index.php/p/v/pokedex/${slug}`, `dex/${slug}.html`)
     if (fresh) await sleep(120)
     if (!html) return console.log(`  sem página: ${slug}`)
-    for (const f of parseDexPage(html, slug)) { f._labels.forEach(l => labels.add(l)); delete f._labels; forms.push(f) }
+    const forms = parseDexPage(html, slug)
+    for (const f of forms) { f._labels.forEach(l => labels.add(l)); delete f._labels }
+    bySlug.set(slug, forms)
   }, 'pokédex')
   console.log(`  rótulos de matchup encontrados: ${[...labels].join(', ')}`)
-  return forms
+  return slugs.flatMap(s => bySlug.get(s) || [])
 }
 
 // ---------- TMs ----------
@@ -204,6 +207,27 @@ async function scrapeTMs() {
     tm.task = { level: Number(lvl.match(/\d+/)?.[0]) || 0, premium: lvl.includes('*'), defeat: lines(td[3] || ''), items: lines(td[4] || '') }
   }
   return tms
+}
+
+// ---------- missões (wiki) ----------
+async function scrapeMissions() {
+  console.log('Missões: lista')
+  const missions = parseMissionList(await cachedText(`${WIKI}/Miss%C3%B5es`, 'missions/_index.html'))
+  const sources = {}
+  await pool(missions, 3, async m => {
+    let page = null
+    if (m.path) {
+      const file = `missions/${decodeURIComponent(m.path.slice(1)).replace(/[^\w.-]+/g, '_')}.html`
+      const fresh = REFRESH || !await exists(join(CACHE, file))
+      page = await cachedText(WIKI + m.path, file)
+      if (fresh) await sleep(150)
+    }
+    const src = finishMission(m, page) || 'sem cidade'
+    sources[src] = (sources[src] || 0) + 1
+  }, 'missões')
+  missions.forEach((m, i) => { m.id = i + 1 })
+  console.log(`  cidade por: ${Object.entries(sources).map(([k, v]) => `${k} ${v}`).join(', ')}`)
+  return missions
 }
 
 // ---------- sprites ----------
@@ -294,6 +318,9 @@ for (const e of entries) e.tms.sort((a, b) => a - b)
 tms.sort((a, b) => a.n - b.n)
 await save(join(PUB, 'data', 'tms.json'), JSON.stringify(tms))
 
+const missions = await scrapeMissions()
+await save(join(PUB, 'data', 'missions.json'), JSON.stringify(missions))
+
 entries.sort((a, b) => (a.num || 9999) - (b.num || 9999) || a.name.localeCompare(b.name))
 await save(join(PUB, 'data', 'map.json'), JSON.stringify({ meta, rev: spawns.rev, nodes }))
 await save(join(PUB, 'data', 'pokedex.json'), JSON.stringify(entries))
@@ -303,3 +330,4 @@ console.log(`\nPronto: ${nodes.length} nós, ${entries.length} pokémons na pok�
   `${entries.filter(e => !e.img).length} sem sprite).`)
 console.log(`TMs: ${tms.length} (${tms.filter(t => t.task).length} com task), ` +
   `${entries.filter(e => e.tms.length).length} pokémons aprendem algum, ${tmMiss.size} formas nas listas dos TMs sem ficha na Pokédex.`)
+console.log(`Missões: ${missions.length} (${missions.filter(m => m.town).length} com cidade).`)

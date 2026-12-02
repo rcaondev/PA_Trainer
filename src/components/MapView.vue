@@ -21,7 +21,8 @@ const showTowns = ref(false)
 const sortBy = ref('score')
 const picker = ref(null)
 const region = ref('all')
-const town = ref('all')
+// fica no estado global porque a tela de missões também escolhe a cidade
+const town = computed({ get: () => state.mapTown, set: t => { state.mapTown = t } })
 const stack = ref([]) // nós empilhados no ponto clicado, para escolher entre eles
 const STACK_PX = 30
 
@@ -148,6 +149,7 @@ function pick(id) {
 
 function fitRegion() {
   const pts = reachable.value.map(n => markers.get(n.id).getLatLng())
+  map.invalidateSize() // pode ter acabado de voltar de outra tela (ex.: "Ver no mapa" nas missões)
   if (pts.length) map.flyToBounds(L.latLngBounds(pts).pad(0.08), { maxZoom: state.meta.max_zoom, duration: 0.6, paddingTopLeft: [340, 20], paddingBottomRight: [20, 20] })
 }
 
@@ -214,6 +216,8 @@ watch(blockedIds, ids => { if (ids.has(selectedId.value)) selectedId.value = nul
 watch([tiers, showAll, selectedId, blockedIds], paint)
 watch(showTowns, on => (on ? towns.addTo(map) : towns.remove()))
 watch(region, r => { if (town.value !== 'all' && regionOf(town.value) !== r && r !== 'all') town.value = 'all' })
+// cidade escolhida de fora (missões) que não é da região aberta: volta para "Todas" as regiões
+watch(town, t => { if (t !== 'all' && region.value !== 'all' && regionOf(t) !== region.value) region.value = 'all' })
 // ao trocar de pokémon/busca/região/cidade, enquadra o melhor resultado (ou a área inteira)
 watch([trainer, searched, region, town], () => {
   selectedId.value = null

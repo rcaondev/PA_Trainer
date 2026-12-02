@@ -4,10 +4,12 @@ import MapView from './components/MapView.vue'
 import TypeChartView from './components/TypeChartView.vue'
 import TeamView from './components/TeamView.vue'
 import PokedexView from './components/PokedexView.vue'
+import MissionsView from './components/MissionsView.vue'
 
 const NAV = [
   { id: 'map', label: 'Mapa', icon: 'M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7' },
   { id: 'dex', label: 'Pokédex', icon: 'M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3V4zM5 17a3 3 0 013-3h11M9 8h6' },
+  { id: 'missions', label: 'Missões', icon: 'M5 21V4m0 0h12l-2.5 4L17 12H5' },
   { id: 'types', label: 'Tipos', icon: 'M4 6h16M4 12h16M4 18h16M9 3v18M15 3v18' },
   { id: 'team', label: 'Meus pokémons', icon: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h6m6 0h6M12 9a3 3 0 100 6 3 3 0 000-6z' },
 ]
@@ -55,6 +57,7 @@ const NAV = [
         <TypeChartView v-if="state.view === 'types'" />
         <TeamView v-if="state.view === 'team'" />
         <PokedexView v-if="state.view === 'dex'" />
+        <MissionsView v-if="state.view === 'missions'" />
       </template>
     </main>
   </div>

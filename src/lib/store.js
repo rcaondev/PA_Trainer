@@ -1,5 +1,6 @@
 import { reactive, computed, markRaw, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { SKILLS, parseReqs } from './reqs'
 import { townOf, regionOf } from './regions'
 
@@ -40,6 +41,8 @@ export const state = reactive({
   team: [], // { uid, key, nick, level, party } — party: está no time atual (máx. PARTY_MAX)
   activeUid: null, // pokémon do time escolhido para treinar
   searched: null, // pokémon buscado no mapa (ficha da pokédex)
+  mapTown: 'all', // cidade filtrada no mapa (a tela de missões também a escolhe)
+  missions: [],
   theme: loadTheme(),
   filter: loadFilter(), // { owned: ids de SKILLS, level: 0 = sem filtro de nível }
 })
@@ -106,6 +109,7 @@ export async function init() {
     // TMs são opcionais: dados coletados antes deles existirem ainda abrem o app
     const tmList = await fetch('data/tms.json').then(r => (r.ok ? r.json() : []), () => [])
     for (const tm of tmList) tms.set(tm.n, markRaw(tm))
+    state.missions = markRaw(await fetch('data/missions.json').then(r => (r.ok ? r.json() : []), () => []))
     state.meta = markRaw(map.meta)
     for (const node of map.nodes) {
       const town = townOf(node.where || '')
@@ -140,6 +144,18 @@ export function removeMember(uid) {
 export function showOnMap(mon) {
   state.searched = mon
   state.view = 'map'
+}
+
+export function showTownOnMap(town) {
+  state.mapTown = town
+  state.searched = null
+  state.view = 'map'
+}
+
+// No app, abre no navegador padrão (só os domínios liberados em capabilities/default.json)
+export function openExternal(url) {
+  if (inTauri) openUrl(url).catch(e => { state.error = `Não foi possível abrir o link: ${e}` })
+  else window.open(url, '_blank', 'noopener')
 }
 
 export function trainWith(uid) {

@@ -24,6 +24,10 @@ Todas as fichas da Pokédex oficial, com filtro por nome, tipo, geração, TM ap
 
 ![Pokédex filtrada pelo tipo Fogo, com a ficha do Charizard aberta](docs/screenshots/pokedex.png)
 
+### Missões
+
+As missões da [wiki](https://pt.padventures.info/Miss%C3%B5es), agrupadas pela cidade onde começam, com filtro por região, cidade, texto e "só as que posso fazer" (pelo nível e pelas habilidades marcadas no mapa). A ficha mostra dificuldade, nível, requisitos, recompensas e etapas, com atalhos para ver a cidade no mapa e abrir a página da missão na wiki. A cidade de cada missão é detectada na página dela; correções manuais ficam em `scripts/missions.mjs`.
+
 ### Vantagens e desvantagens
 
 Uma linha por tipo, com o que ele vence e o que o vence. Passar o mouse mostra todos os multiplicadores (×2, ×½, ×0), atacando e defendendo.
@@ -58,18 +62,19 @@ npm run tauri build   # gera o instalador
 
 ## Atualizar os dados
 
-Os tiles do mapa, os spawns, os sprites, a Pokédex e os TMs ficam em `public/` e vêm do site oficial:
+Os tiles do mapa, os spawns, os sprites, a Pokédex e os TMs ficam em `public/` e vêm do site oficial; as missões vêm da wiki:
 
 ```bash
 npm run scrape              # baixa só o que falta
-npm run scrape -- --refresh # rebaixa spawns, Pokédex e TMs
+npm run scrape -- --refresh # rebaixa spawns, Pokédex, TMs e missões
 ```
 
 ## Estrutura
 
 - `scripts/scrape.mjs` — coleta mapa, spawns, Pokédex, TMs e TM Tasks
+- `scripts/missions.mjs` — lê as missões da wiki e descobre a cidade de cada uma
 - `src/lib/` — estado, tabela de tipos, recomendação de treino, requisitos e regiões
-- `src/components/` — telas (mapa, Pokédex, tipos, meus pokémons)
+- `src/components/` — telas (mapa, Pokédex, missões, tipos, meus pokémons)
 - `src-tauri/` — app Tauri; os comandos Rust salvam o time em disco
 
 Os dados e imagens do jogo pertencem ao Padventures; este é um projeto de fã, sem vínculo oficial.
