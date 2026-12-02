@@ -4,7 +4,7 @@ import L from 'leaflet'
 import { state, dex, sprite, trainer, trainChoices } from '../lib/store'
 import { matchup, rankNodes, VERDICTS } from '../lib/advisor'
 import { SKILLS, isBlocked } from '../lib/reqs'
-import { REGIONS } from '../lib/regions'
+import { REGIONS, regionOf } from '../lib/regions'
 import TypeBadge from './TypeBadge.vue'
 import PokemonPicker from './PokemonPicker.vue'
 
@@ -21,6 +21,7 @@ const showTowns = ref(false)
 const sortBy = ref('score')
 const picker = ref(null)
 const region = ref('all')
+const town = ref('all')
 const stack = ref([]) // nós empilhados no ponto clicado, para escolher entre eles
 const STACK_PX = 30
 
@@ -34,10 +35,24 @@ const nodesById = new Map(state.nodes.map(n => [n.id, n]))
 const reqHidden = computed(() => new Set(
   state.nodes.filter(n => isBlocked(n, state.filter.owned, state.filter.level || 0)).map(n => n.id)))
 const reachable = computed(() => state.nodes.filter(n =>
-  !reqHidden.value.has(n.id) && (region.value === 'all' || n.region === region.value)))
+  !reqHidden.value.has(n.id) && (region.value === 'all' || n.region === region.value)
+  && (town.value === 'all' || n.town === town.value)))
 const regionTabs = computed(() => {
   const count = id => state.nodes.filter(n => n.region === id).length
   return [{ id: 'all', label: 'Todas' }, ...REGIONS, { id: 'other', label: 'Outras' }].filter(r => r.id === 'all' || count(r.id))
+})
+// cidades da região escolhida (todas, agrupadas por região, em "Todas"), com o nº de locais
+const townGroups = computed(() => {
+  const count = new Map()
+  for (const n of state.nodes) {
+    if (n.town && (region.value === 'all' || n.region === region.value)) count.set(n.town, (count.get(n.town) || 0) + 1)
+  }
+  return [...REGIONS, { id: 'other', label: 'Outras' }]
+    .map(r => ({
+      ...r,
+      towns: [...count].filter(([t]) => regionOf(t) === r.id).sort((a, b) => a[0].localeCompare(b[0])),
+    }))
+    .filter(r => r.towns.length)
 })
 const blockedIds = computed(() => {
   const ok = new Set(reachable.value.map(n => n.id))
@@ -133,7 +148,7 @@ function pick(id) {
 
 function fitRegion() {
   const pts = reachable.value.map(n => markers.get(n.id).getLatLng())
-  if (pts.length) map.flyToBounds(L.latLngBounds(pts).pad(0.08), { duration: 0.6, paddingTopLeft: [340, 20], paddingBottomRight: [20, 20] })
+  if (pts.length) map.flyToBounds(L.latLngBounds(pts).pad(0.08), { maxZoom: state.meta.max_zoom, duration: 0.6, paddingTopLeft: [340, 20], paddingBottomRight: [20, 20] })
 }
 
 function clearSearch() {
@@ -198,13 +213,14 @@ onBeforeUnmount(() => map?.remove())
 watch(blockedIds, ids => { if (ids.has(selectedId.value)) selectedId.value = null })
 watch([tiers, showAll, selectedId, blockedIds], paint)
 watch(showTowns, on => (on ? towns.addTo(map) : towns.remove()))
-// ao trocar de pokémon/busca/região, enquadra o melhor resultado (ou a região inteira)
-watch([trainer, searched, region], () => {
+watch(region, r => { if (town.value !== 'all' && regionOf(town.value) !== r && r !== 'all') town.value = 'all' })
+// ao trocar de pokémon/busca/região/cidade, enquadra o melhor resultado (ou a área inteira)
+watch([trainer, searched, region, town], () => {
   selectedId.value = null
   stack.value = []
   nextTick(() => {
     if (list.value.length) select(list.value[0].node.id)
-    else if (region.value !== 'all') fitRegion()
+    else if (region.value !== 'all' || town.value !== 'all') fitRegion()
   })
 }, { flush: 'post' })
 // o mapa fica oculto (v-show) nas outras telas; recalcula o tamanho ao voltar
@@ -228,6 +244,20 @@ watch(() => state.view, v => { if (v === 'map') nextTick(() => map.invalidateSiz
               :class="region === r.id ? 'bg-accent text-on-accent ring-accent' : 'bg-ink-800 text-slate-300 ring-line hover:ring-strong/40'"
               @click="region = r.id"
             >{{ r.label }}</button>
+          </div>
+          <div class="mt-2 flex items-center gap-1.5">
+            <select v-model="town" class="field min-w-0 flex-1 px-2 py-1 text-xs cursor-pointer" title="Mostra só os locais perto desta cidade">
+              <option value="all">Todas as cidades</option>
+              <optgroup v-for="g in townGroups" :key="g.id" :label="g.label">
+                <option v-for="[t, n] in g.towns" :key="t" :value="t">{{ t }} ({{ n }})</option>
+              </optgroup>
+            </select>
+            <button
+              v-if="town !== 'all'"
+              class="text-xs text-slate-400 hover:text-strong cursor-pointer"
+              title="Limpar cidade"
+              @click="town = 'all'"
+            >✕</button>
           </div>
         </div>
         <div>
