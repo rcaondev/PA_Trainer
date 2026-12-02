@@ -31,6 +31,8 @@ fn save_team(app: AppHandle, data: String) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // abre no navegador os links da wiki (as URLs permitidas ficam em capabilities/default.json)
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![load_team, save_team])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o PA Trainer");
